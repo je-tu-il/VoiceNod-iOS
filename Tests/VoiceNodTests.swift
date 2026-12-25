@@ -169,6 +169,13 @@ final class ScreenshotTests: XCTestCase {
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             try png.write(to: dir.appendingPathComponent(name + ".png"))
+            if tab == .chess {   // le contenu web est dessiné par un autre processus
+                let web = try await AppModel.shared.chess.webView.takeSnapshot(configuration: nil)
+                try web.pngData()?.write(to: dir.appendingPathComponent(name + "-web.png"))
+            }
         }
+        let link = AppModel.shared.link
+        try Data(("association : \(link.registration)\n" + link.log.joined(separator: "\n")).utf8)
+            .write(to: dir.appendingPathComponent("journal.txt"))
     }
 }

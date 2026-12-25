@@ -45,9 +45,21 @@ jobs:
         run: |
           set -o pipefail
           ID=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "ID=$ID" >> "$GITHUB_ENV"
           xcodebuild test -project VoiceNod.xcodeproj -scheme VoiceNod -derivedDataPath build-sim \
             -destination "platform=iOS Simulator,id=$ID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
             | grep -E "error:|Test Case|Executed|TEST|crash|Fatal"
+      - name: Capture système de l'app
+        if: always()
+        run: |
+          APP=$(find build-sim -name VoiceNod.app -path '*iphonesimulator*' | head -1)
+          xcrun simctl boot "$ID" 2>/dev/null || true
+          xcrun simctl bootstatus "$ID" -b >/dev/null
+          xcrun simctl install "$ID" "$APP"
+          xcrun simctl launch "$ID" com.jetuil.voicenod
+          sleep 12
+          mkdir -p /tmp/voicenod
+          xcrun simctl io "$ID" screenshot /tmp/voicenod/0-lancement.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ecrans, path: /tmp/voicenod, if-no-files-found: ignore }
