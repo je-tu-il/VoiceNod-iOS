@@ -1,0 +1,57 @@
+name: IPA iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+      - name: Compiler l'IPA non signé
+        run: |
+          set -o pipefail
+          xcodebuild build -project VoiceNod.xcodeproj -scheme VoiceNod -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            | grep -E "error:|warning: .*App/|BUILD|Resolved|MetaWearables" 
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/VoiceNod.app Payload/
+          zip -qry VoiceNod.ipa Payload
+      - name: Vérifier le contenu
+        run: |
+          APP=Payload/VoiceNod.app
+          test -f $APP/ChessWeb/lib/stockfish-nnue-16-single.wasm
+          ls $APP $APP/Frameworks
+          lipo -archs $APP/VoiceNod | grep arm64
+          plutil -p $APP/Info.plist
+      - uses: actions/upload-artifact@v4
+        with: { name: VoiceNod-ipa, path: VoiceNod.ipa }
+      - name: Tests sur simulateur
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcodebuild test -project VoiceNod.xcodeproj -scheme VoiceNod -derivedDataPath build-sim \
+            -destination "platform=iOS Simulator,id=$ID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
+            | grep -E "error:|Test Case|Executed|TEST|crash|Fatal"
+      - name: Publier
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest VoiceNod.ipa --target "$GITHUB_SHA" --title "VoiceNod iPhone" \
+            --notes "IPA non signé, à installer avec Sideloadly. Voir le README."
+        env:
+          GH_TOKEN: ${{ github.token }}
