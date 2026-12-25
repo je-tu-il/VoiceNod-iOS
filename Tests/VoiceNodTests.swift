@@ -153,3 +153,22 @@ final class ChessWebTests: XCTestCase {
         XCTFail("Délai dépassé : \(what)")
     }
 }
+
+/// Photographie chaque onglet ; la CI publie les images pour relecture.
+@MainActor
+final class ScreenshotTests: XCTestCase {
+    func testScreens() async throws {
+        let dir = URL(fileURLWithPath: "/tmp/voicenod")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tabs: [(AppModel.Tab, String)] = [(.dictate, "1-dicter"), (.notes, "2-notes"), (.chess, "3-echecs"), (.glasses, "4-lunettes"), (.settings, "5-reglages")]
+        for (tab, name) in tabs {
+            AppModel.shared.tab = tab
+            try await Task.sleep(for: .seconds(2))
+            let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+            let png = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            try png.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+    }
+}

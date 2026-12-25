@@ -48,6 +48,9 @@ jobs:
           xcodebuild test -project VoiceNod.xcodeproj -scheme VoiceNod -derivedDataPath build-sim \
             -destination "platform=iOS Simulator,id=$ID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
             | grep -E "error:|Test Case|Executed|TEST|crash|Fatal"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ecrans, path: /tmp/voicenod, if-no-files-found: ignore }
       - name: Publier
         run: |
           gh release delete latest --yes --cleanup-tag || true

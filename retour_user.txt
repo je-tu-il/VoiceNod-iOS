@@ -1,0 +1,3 @@
+[FAIT 2026-12-25] Application iPhone native (Swift). IPA non signé compilé par GitHub Actions, publié dans la release « latest ».
+
+[TODO MOBILE] Version Samsung (Android) à faire : le SDK Meta existe aussi pour Android.
