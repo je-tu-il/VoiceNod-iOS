@@ -47,7 +47,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "ID=$ID" >> "$GITHUB_ENV"
           xcodebuild test -project VoiceNod.xcodeproj -scheme VoiceNod -derivedDataPath build-sim \
-            -destination "platform=iOS Simulator,id=$ID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
+            -destination "platform=iOS Simulator,id=$ID" -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- \
             | grep -E "error:|Test Case|Executed|TEST|crash|Fatal"
       - name: Capture système de l'app
         if: always()

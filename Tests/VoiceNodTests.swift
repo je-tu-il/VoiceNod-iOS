@@ -175,6 +175,7 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         let link = AppModel.shared.link
+        XCTAssertTrue(link.configured, "Le SDK Meta n'a pas démarré : \(link.log)")
         try Data(("association : \(link.registration)\n" + link.log.joined(separator: "\n")).utf8)
             .write(to: dir.appendingPathComponent("journal.txt"))
     }

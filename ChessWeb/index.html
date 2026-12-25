@@ -148,7 +148,7 @@
 <script type="module">
 import { Chess } from './lib/chess.js';
 const $ = id => document.getElementById(id);
-const GLYPH = { wk:'♚', wq:'♛', wr:'♜', wb:'♝', wn:'♞', wp:'♟', bk:'♚', bq:'♛', br:'♜', bb:'♝', bn:'♞', bp:'♟' };
+const GLYPH = { wk:'♚\uFE0E', wq:'♛\uFE0E', wr:'♜\uFE0E', wb:'♝\uFE0E', wn:'♞\uFE0E', wp:'♟\uFE0E', bk:'♚\uFE0E', bq:'♛\uFE0E', br:'♜\uFE0E', bb:'♝\uFE0E', bn:'♞\uFE0E', bp:'♟\uFE0E' }; // FE0E : iOS dessinerait ♟ en emoji noir
 const NAME_FR = { k:'roi', q:'dame', r:'tour', b:'fou', n:'cavalier', p:'pion' };
 
 /* ---------- Onglets ---------- */

@@ -2,6 +2,7 @@ import Foundation
 import MWDATCore
 import MWDATInputs
 import MWDATMotion
+import Security
 
 /// Lien avec les lunettes par le SDK Meta : capteur de mouvement et pavé tactile.
 @MainActor
@@ -25,7 +26,7 @@ final class GlassesLink: ObservableObject {
 
     private var runner: Task<Void, Never>?
     private var lastUI = Date.distantPast
-    private var configured = false
+    private(set) var configured = false
 
     func configure() {
         guard !configured else { return }
@@ -33,7 +34,8 @@ final class GlassesLink: ObservableObject {
             try Wearables.configure()
             configured = true
         } catch {
-            note("SDK Meta : \(error.localizedDescription)")
+            registration = "SDK Meta non démarré"
+            note("SDK Meta : \(String(reflecting: error)) — trousseau : \(Self.keychainStatus())")
             return
         }
         Task { [weak self] in
@@ -58,7 +60,18 @@ final class GlassesLink: ObservableObject {
         }
     }
 
+    /// Le SDK range ses clés dans le trousseau : s'il est inaccessible, rien ne démarre.
+    private static func keychainStatus() -> String {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrAccount as String: "voicenod-test", kSecValueData as String: Data([1])]
+        SecItemDelete(query as CFDictionary)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess ? "accessible" : "erreur \(status)"
+    }
+
     func register() {
+        configure()   // nouvel essai si le démarrage avait échoué
         guard configured else { return }
         Task {
             do { try await Wearables.shared.startRegistration() } catch { note("Association : \(error.localizedDescription)") }

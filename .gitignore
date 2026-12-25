@@ -4,3 +4,5 @@ build/
 .env
 DerivedData/
 .DS_Store
+App/Info.plist
+App/*.entitlements

@@ -30,6 +30,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jetuil.voicenod
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/VoiceNod.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)$(CFBundleIdentifier)]
     info:
       path: App/Info.plist
       properties:
