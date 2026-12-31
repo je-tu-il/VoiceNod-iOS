@@ -32,14 +32,14 @@ enum Destination: String, Codable, CaseIterable, Identifiable {
     var needsScreen: Bool { [.whatsapp, .sms, .mail, .share].contains(self) }
 }
 
-/// Destination dictée en début de phrase : « rappel acheter du pain », « WhatsApp j'arrive »…
+/// Destination dictée en début de phrase (FR & EN) : « rappel acheter du pain », « remind me to call Alex », « WhatsApp j'arrive »…
 enum VoiceRouter {
     private static let rules: [(String, Destination)] = [
-        (#"^rappel(?:le[- ]moi)?(?:\s+(?:de|d['’]))?"#, .reminder),
+        (#"^(?:rappel(?:le[- ]moi)?(?:\s+(?:de|d['’]))?|remind(?:er|\s+me(?:\s+to)?))"#, .reminder),
         (#"^obsidian"#, .obsidian),
         (#"^what'?s\s?app"#, .whatsapp),
-        (#"^(?:sms|texto)"#, .sms),
-        (#"^par (?:e-?)?mail"#, .mail),
+        (#"^(?:sms|texto|text(?:\s+message)?)"#, .sms),
+        (#"^(?:par (?:e-?)?mail|e-?mail|mail)"#, .mail),
     ]
 
     static func parse(_ text: String) -> (destination: Destination?, body: String) {

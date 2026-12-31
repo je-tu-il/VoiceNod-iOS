@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct VoiceNodApp: App {
     @StateObject private var model = AppModel.shared
+    @StateObject private var store = VoiceNodStore()
 
     init() { AppModel.shared.link.configure() }
 
@@ -11,6 +12,7 @@ struct VoiceNodApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.link)
+                .environmentObject(store)
                 .onOpenURL { model.handle($0) }
         }
     }
@@ -23,9 +25,7 @@ struct RootView: View {
         TabView(selection: $model.tab) {
             DictateView().tabItem { Label("Dicter", systemImage: "mic") }.tag(AppModel.Tab.dictate)
             NotesView().tabItem { Label("Notes", systemImage: "list.bullet") }.tag(AppModel.Tab.notes)
-            ChessView(bridge: model.chess).ignoresSafeArea(edges: .horizontal)
-                .tabItem { Label("Échecs", systemImage: "checkerboard.rectangle") }.tag(AppModel.Tab.chess)
-            GlassesView().tabItem { Label("Lunettes", systemImage: "eyeglasses") }.tag(AppModel.Tab.glasses)
+            HandsFreeView().tabItem { Label("Mains libres", systemImage: "headphones") }.tag(AppModel.Tab.sensors)
             SettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(AppModel.Tab.settings)
         }
         .sheet(item: $model.share) { ShareSheet(items: $0.items) }

@@ -14,9 +14,6 @@ struct Settings: Codable, Equatable {
     var phone = ""
     var nodThreshold = 1.1
     var requiredNods = 1
-    var touchpad = true
-    var bluetoothTap = false
-    var lockedScreen = false
 }
 
 struct Note: Codable, Identifiable, Equatable {
@@ -45,7 +42,7 @@ enum DeliveryError: LocalizedError {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
     enum Phase { case idle, starting, listening, working }
-    enum Tab: Hashable { case dictate, notes, chess, glasses, settings }
+    enum Tab: Hashable { case dictate, notes, sensors, settings }
 
     @Published private(set) var phase = Phase.idle
     @Published var tab = Tab.dictate
@@ -54,15 +51,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var notes: [Note] = []
     @Published private(set) var handsFree = false
     @Published var share: SharePayload?
-    @Published var settings: Settings { didSet { if settings != oldValue { settingsChanged(from: oldValue) } } }
+    @Published var settings: Settings { didSet { if settings != oldValue { settingsChanged() } } }
 
     let link = GlassesLink()
     let speaker = Speaker()
-    let chess = ChessBridge()
     private let dictation = Dictation()
-    private let tapCatcher = TapCatcher()
     private let reminders = EKEventStore()
-    private var forChess = false
     private var notesURL: URL { URL.applicationSupportDirectory.appendingPathComponent("notes.json") }
 
     private init() {
@@ -70,25 +64,17 @@ final class AppModel: ObservableObject {
             .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
         notes = (try? Data(contentsOf: notesURL)).flatMap { try? JSONDecoder().decode([Note].self, from: $0) } ?? []
         dictation.onPartial = { [weak self] in self?.transcript = $0 }
-        dictation.onFinish = { [weak self] text, alts in self?.finished(text, alts) }
-        link.onNod = { [weak self] in self?.trigger() }
-        link.onTap = { [weak self] in self?.trigger() }
-        tapCatcher.onTap = { [weak self] in self?.trigger() }
+        dictation.onFinish = { [weak self] text, _ in self?.finished(text) }
+        link.onNod = { [weak self] in self?.toggle() }
         speaker.onIdle = { [weak self] in self?.releaseAudio() }
-        chess.model = self
         applyGesture()
     }
 
     // MARK: Déclencheurs
 
-    /// Hochement, tap, raccourci : lance ou termine la dictée, ou écoute un coup d'échecs.
-    func trigger() {
-        if tab == .chess, UIApplication.shared.applicationState == .active { chess.pressVoice() } else { toggle() }
-    }
-
     func toggle() {
         switch phase {
-        case .idle: begin(chess: false)
+        case .idle: begin()
         case .listening: dictation.stop(); phase = .working
         default: break
         }
@@ -96,22 +82,17 @@ final class AppModel: ObservableObject {
 
     func startIfIdle() {
         tab = .dictate
-        if phase == .idle { begin(chess: false) }
+        if phase == .idle { begin() }
     }
 
-    func begin(chess: Bool) {
-        guard phase == .idle else { if chess { self.chess.deliver([]) }; return }
+    func begin() {
+        guard phase == .idle else { return }
         phase = .starting
-        forChess = chess
-        if !chess { transcript = ""; status = "Ouverture du micro…" }
+        transcript = ""
+        status = "Ouverture du micro…"
         speaker.hush()
-        tapCatcher.stop()
         var options = Dictation.Options(locale: settings.locale)
-        if chess {
-            options.locale = "fr-FR"
-            options.silence = 1.2
-            options.hints = ChessBridge.hints
-        } else if settings.stopOnSilence {
+        if settings.stopOnSilence {
             options.silence = settings.silence
         }
         Task {
@@ -119,27 +100,25 @@ final class AppModel: ObservableObject {
                 try await dictation.start(options)
                 phase = .listening
                 speaker.beepStart()
-                if !chess { status = "Micro : \(Dictation.inputName)" }
+                status = "Micro : \(Dictation.inputName)"
             } catch {
                 phase = .idle
                 status = error.localizedDescription
                 speaker.beepError()
-                if chess { self.chess.deliver([]) }
                 releaseAudio()
             }
         }
     }
 
-    func stopListening() { if phase == .listening { dictation.stop(); phase = .working } }
-
-    private func finished(_ text: String, _ alternatives: [String]) {
-        speaker.beepStop()
-        if forChess {
-            phase = .idle
-            chess.deliver(alternatives.isEmpty ? (text.isEmpty ? [] : [text]) : alternatives)
-            releaseAudio()
-            return
+    func stopListening() {
+        if phase == .listening {
+            dictation.stop()
+            phase = .working
         }
+    }
+
+    private func finished(_ text: String) {
+        speaker.beepStop()
         guard !text.isEmpty else {
             phase = .idle
             status = "Rien n'a été entendu."
@@ -160,17 +139,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Rend le micro et le son aux autres apps, ou remet le guetteur de tap en place.
+    /// Rend le micro et le son aux autres apps dès la fin de la dictée.
     private func releaseAudio() {
-        guard phase == .idle, !dictation.keepWarm else { return }
+        guard phase == .idle else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(600))   // laisse finir le bip
-            guard phase == .idle, !dictation.keepWarm, !speaker.isSpeaking else { return }
-            if handsFree, settings.bluetoothTap {
-                tapCatcher.start()
-            } else {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            guard phase == .idle, !speaker.isSpeaking else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
@@ -192,7 +167,11 @@ final class AppModel: ObservableObject {
         status = detail
         if !done { speaker.beepError() }
         if settings.speakResult, UIApplication.shared.applicationState != .active || !destination.needsScreen {
-            speaker.say(done ? "C'est noté." : "Envoi impossible, la note est gardée dans l'application.")
+            let isEnglish = settings.locale.hasPrefix("en")
+            let spoken = done
+                ? (isEnglish ? "Saved." : "C'est noté.")
+                : (isEnglish ? "Could not send. The note is saved in the app." : "Envoi impossible, la note est gardée dans l'application.")
+            speaker.say(spoken, locale: settings.locale)
         }
     }
 
@@ -258,12 +237,11 @@ final class AppModel: ObservableObject {
     private func saveNotes() {
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            // Lisible aussi écran verrouillé, sinon une dictée faite téléphone en poche échouerait.
             try JSONEncoder().encode(notes).write(to: notesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch { status = "Historique non enregistré : \(error.localizedDescription)" }
     }
 
-    // MARK: Mains libres
+    // MARK: Mains libres (premier plan + CoreMotion écouteurs)
 
     func setHandsFree(_ on: Bool) {
         handsFree = on
@@ -273,45 +251,28 @@ final class AppModel: ObservableObject {
             Task {
                 do {
                     try await Dictation.requestPermissions()
-                    try await applyAudioMode()
-                } catch { status = error.localizedDescription }
+                } catch {
+                    status = error.localizedDescription
+                }
             }
         } else {
             link.stop()
-            tapCatcher.stop()
-            Task { try? await dictation.setKeepWarm(false); releaseAudio() }
+            releaseAudio()
         }
-    }
-
-    private func applyAudioMode() async throws {
-        guard handsFree else { return }
-        if settings.lockedScreen { tapCatcher.stop() }
-        try await dictation.setKeepWarm(settings.lockedScreen)
-        guard !settings.lockedScreen, phase == .idle else { return }
-        if settings.bluetoothTap { tapCatcher.start() } else { tapCatcher.stop() }
     }
 
     private func applyGesture() {
         link.detector.threshold = settings.nodThreshold
         link.detector.requiredNods = settings.requiredNods
-        link.useTouchpad = settings.touchpad
     }
 
-    private func settingsChanged(from old: Settings) {
+    private func settingsChanged() {
         if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings") }
         applyGesture()
-        guard handsFree else { return }
-        if old.touchpad != settings.touchpad { link.stop(); link.start() }
-        if old.lockedScreen != settings.lockedScreen || old.bluetoothTap != settings.bluetoothTap {
-            Task { do { try await applyAudioMode() } catch { status = error.localizedDescription } }
-        }
     }
 
     func handle(_ url: URL) {
-        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        if parts?.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true {
-            link.handle(url)
-        } else if url.host() == "dicter" {
+        if url.host() == "dicter" || url.host() == "dictate" {
             startIfIdle()
         }
     }

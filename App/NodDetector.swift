@@ -1,11 +1,9 @@
 import Foundation
 
-/// Reconnaît un hochement de tête dans le gyroscope des lunettes.
+/// Reconnaît un hochement de tête dans le gyroscope d'écouteurs ou d'accessoires audio compatibles.
 ///
-/// Axes des lunettes (mesurés par Meta dans son exemple BirdSpotter) : X vers le ciel,
-/// Y latéral, Z vers l'avant. Hocher la tête = tourner autour de Y.
-/// Un hochement = deux élans opposés et rapprochés sur Y, sans rotation dominante
-/// sur X (« non » de la tête) ni Z (tête penchée).
+/// Un hochement = deux élans opposés et rapprochés sur l'axe de tangage (`y`), sans rotation
+/// dominante sur l'axe horizontal (`x`, « non » de la tête) ni sur le roulis (`z`, tête penchée).
 struct NodDetector {
     /// Vitesse minimale d'un élan, en rad/s.
     var threshold = 1.1

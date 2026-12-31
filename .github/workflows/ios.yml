@@ -29,14 +29,14 @@ jobs:
           xcodebuild build -project VoiceNod.xcodeproj -scheme VoiceNod -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            | grep -E "error:|warning: .*App/|BUILD|Resolved|MetaWearables" 
+            | grep -E "error:|warning: .*App/|BUILD|Resolved"
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/VoiceNod.app Payload/
           zip -qry VoiceNod.ipa Payload
       - name: Vérifier le contenu
         run: |
           APP=Payload/VoiceNod.app
-          test -f $APP/ChessWeb/lib/stockfish-nnue-16-single.wasm
-          ls $APP $APP/Frameworks
+          test -f $APP/PrivacyInfo.xcprivacy
+          ls -la $APP
           lipo -archs $APP/VoiceNod | grep arm64
           plutil -p $APP/Info.plist
       - uses: actions/upload-artifact@v4
@@ -66,7 +66,7 @@ jobs:
       - name: Publier
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest VoiceNod.ipa --target "$GITHUB_SHA" --title "VoiceNod iPhone" \
-            --notes "IPA non signé, à installer avec Sideloadly. Voir le README."
+          gh release create latest VoiceNod.ipa --target "$GITHUB_SHA" --title "VoiceNod v1.1.0" \
+            --notes "VoiceNod v1.1.0 — dictée vocale mains libres (AirPods CoreMotion, bouton Action, Siri Shortcuts, Obsidian, Rappels)."
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,4 @@
 import AVFoundation
-import MediaPlayer
 
 enum Tone {
     /// Petit WAV mono 16 bits ; `frequency` 0 = silence.
@@ -24,7 +23,7 @@ enum Tone {
     }
 }
 
-/// Bips et voix, dans les lunettes quand elles sont la sortie audio.
+/// Bips courts et confirmations vocales au premier plan, routés vers la sortie audio active.
 @MainActor
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
@@ -48,53 +47,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         player?.play()
     }
 
-    func say(_ text: String) {
+    func say(_ text: String, locale: String = "fr-FR") {
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "fr-FR")
+        u.voice = AVSpeechSynthesisVoice(language: locale) ?? AVSpeechSynthesisVoice(language: "fr-FR")
         synth.speak(u)
     }
+
     func hush() { synth.stopSpeaking(at: .immediate) }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         Task { @MainActor in if !self.synth.isSpeaking { self.onIdle() } }
-    }
-}
-
-/// Secours sans SDK Meta : un tap sur la branche envoie « lecture/pause » en Bluetooth.
-/// On joue du silence pour que cette commande nous revienne.
-@MainActor
-final class TapCatcher {
-    var onTap: () -> Void = {}
-    private var player: AVAudioPlayer?
-    private var targets: [(MPRemoteCommand, Any)] = []
-
-    func start() {
-        stop()
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback)
-        try? session.setActive(true)
-        player = try? AVAudioPlayer(data: Tone.wav([(0, 2)]))
-        player?.numberOfLoops = -1
-        player?.play()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: "VoiceNod prêt", MPMediaItemPropertyArtist: "Tap sur la branche pour dicter",
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
-        ]
-        let c = MPRemoteCommandCenter.shared()
-        for command in [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand] {
-            let target = command.addTarget { [weak self] _ in
-                Task { @MainActor in self?.onTap() }
-                return .success
-            }
-            targets.append((command, target))
-        }
-    }
-
-    func stop() {
-        targets.forEach { $0.0.removeTarget($0.1) }
-        targets = []
-        player?.stop()
-        player = nil
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

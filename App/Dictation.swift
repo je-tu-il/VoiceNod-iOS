@@ -21,7 +21,7 @@ enum DictationError: LocalizedError {
     }
 }
 
-/// Micro (lunettes en Bluetooth si connectées, sinon iPhone) → texte.
+/// Micro (écouteurs ou lunettes audio Bluetooth si connectés, sinon iPhone) → texte.
 @MainActor
 final class Dictation {
     struct Options {
@@ -32,10 +32,7 @@ final class Dictation {
     }
 
     var onPartial: (String) -> Void = { _ in }
-    /// Texte final et variantes proposées par iOS (utile pour les coups d'échecs).
     var onFinish: (String, [String]) -> Void = { _, _ in }
-    /// Micro gardé ouvert entre deux dictées : seul moyen de démarrer écran verrouillé.
-    private(set) var keepWarm = false
     private(set) var isRecording = false
 
     private var engine: AVAudioEngine?
@@ -73,17 +70,7 @@ final class Dictation {
     }
 
     static var inputName: String {
-        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? "aucun"
-    }
-
-    func setKeepWarm(_ on: Bool) async throws {
-        keepWarm = on
-        if on {
-            try await Self.requestPermissions()
-            try await openMic()
-        } else if !isRecording, !finishing {
-            closeMic()
-        }
+        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? "iPhone"
     }
 
     func start(_ options: Options) async throws {
@@ -127,8 +114,8 @@ final class Dictation {
         try session.setCategory(.playAndRecord, mode: .default,
                                 options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
         try session.setActive(true)
-        if let glasses = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
-            try? session.setPreferredInput(glasses)
+        if let bluetoothMic = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
+            try? session.setPreferredInput(bluetoothMic)
             // La bascule Bluetooth vers le micro prend un instant ; avant, le format est faux.
             for _ in 0..<15 where session.currentRoute.inputs.first?.portType != .bluetoothHFP {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -162,10 +149,10 @@ final class Dictation {
     private func engineChanged(_ object: AnyObject?) {
         guard let e = engine, object === e else { return }
         closeMic()
-        guard isRecording || keepWarm else { return }
+        guard isRecording else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(300))
-            guard engine == nil, isRecording || keepWarm else { return }
+            guard engine == nil, isRecording else { return }
             do { try startEngine() } catch { if isRecording { stop() } }
         }
     }
@@ -174,8 +161,6 @@ final class Dictation {
         if began {
             if isRecording { stop() }
             closeMic()
-        } else if keepWarm {
-            Task { try? await openMic() }
         }
     }
 
@@ -260,7 +245,7 @@ final class Dictation {
         task?.cancel()
         task = nil
         request = nil
-        if !keepWarm { closeMic() }
+        closeMic()
         onFinish(assembler.text, alternatives)
     }
 }

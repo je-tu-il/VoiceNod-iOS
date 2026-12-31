@@ -32,7 +32,7 @@ struct DictateView: View {
                     Button("Choisir mon coffre Obsidian") { model.tab = .settings }.buttonStyle(.bordered)
                 }
                 ScrollView {
-                    Text(model.transcript.isEmpty ? "Hochez la tête ou touchez le bouton, puis parlez." : model.transcript)
+                    Text(model.transcript.isEmpty ? "Hochez la tête avec vos écouteurs compatibles, utilisez Siri / le bouton Action, ou touchez Dicter." : model.transcript)
                         .font(.title3)
                         .foregroundStyle(model.transcript.isEmpty ? .secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,8 +53,8 @@ struct DictateView: View {
     }
 
     private var handsFreeText: String {
-        guard model.handsFree else { return "Hochement ou tap pour démarrer et terminer" }
-        return link.motion == "actif" ? "Hochement prêt" : "Session \(link.session), capteur \(link.motion)"
+        guard model.handsFree else { return "Hochement de tête (AirPods / écouteurs compatibles)" }
+        return link.motion == "actif" ? "Hochement prêt (\(link.device))" : "Session \(link.session) · \(link.device)"
     }
 }
 
@@ -93,30 +93,26 @@ struct NotesView: View {
     }
 }
 
-struct GlassesView: View {
+struct HandsFreeView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var link: GlassesLink
+    @State private var showDiagnostics = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("1. Association") {
-                    LabeledContent("Meta AI", value: link.registration)
-                    LabeledContent("Lunettes", value: link.device)
-                    if link.isRegistered {
-                        Button("Dissocier", role: .destructive) { link.unregister() }
-                    } else {
-                        Button("Associer dans Meta AI") { link.register() }
-                    }
-                }
                 Section {
-                    Toggle("Mains libres", isOn: Binding(get: { model.handsFree }, set: { model.setHandsFree($0) }))
+                    Toggle("Détection du hochement", isOn: Binding(get: { model.handsFree }, set: { model.setHandsFree($0) }))
+                    LabeledContent("Accessoire audio", value: link.device)
                     LabeledContent("Session", value: link.session)
-                    LabeledContent("Capteur de mouvement", value: link.motion)
-                    LabeledContent("Pavé tactile", value: link.inputs)
-                } header: { Text("2. Connexion") } footer: {
-                    Text("Si le capteur reste refusé, activez « Tap Bluetooth de secours » dans Réglages.")
+                    LabeledContent("Capteur CoreMotion", value: link.motion)
+                    Button("Actualiser l'accessoire") { link.refreshDevice() }
+                } header: {
+                    Text("1. Accessoire mains libres")
+                } footer: {
+                    Text("Fonctionne avec les AirPods (Pro, Max, 3e et 4e gén.) via Apple CoreMotion, ainsi qu'avec les écouteurs ou lunettes connectées compatibles pour la dictée audio Bluetooth. Vous pouvez aussi déclencher VoiceNod via Siri ou le bouton Action de l'iPhone.")
                 }
+
                 Section {
                     ProgressView(value: min(abs(link.pitch), 4), total: 4)
                     LabeledContent("Vitesse maximale", value: String(format: "%.2f rad/s", link.peak))
@@ -128,23 +124,38 @@ struct GlassesView: View {
                         Slider(value: $model.settings.nodThreshold, in: 0.4...3, step: 0.1)
                     }
                     Stepper("Hochements exigés : \(model.settings.requiredNods)", value: $model.settings.requiredNods, in: 1...3)
-                } header: { Text("3. Réglage du hochement") } footer: {
-                    Text("Hochez franchement la tête, lisez la vitesse maximale, puis mettez le seuil à environ la moitié. Trop de déclenchements en marchant : montez le seuil ou exigez 2 hochements.")
+                } header: {
+                    Text("2. Réglage du hochement")
+                } footer: {
+                    Text("Hochez franchement la tête, lisez la vitesse maximale, puis placez le seuil à environ la moitié. En cas de déclenchements involontaires en marchant, augmentez le seuil ou exigez 2 hochements.")
                 }
-                Section("Journal") {
-                    ForEach(Array(link.log.enumerated()), id: \.offset) { Text($0.element).font(.caption.monospaced()) }
-                    Button("Partager le journal") { model.share = SharePayload(items: [link.log.joined(separator: "\n")]) }
+
+                Section {
+                    DisclosureGroup("Diagnostics", isExpanded: $showDiagnostics) {
+                        if link.log.isEmpty {
+                            Text("Aucun événement enregistré.").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(link.log.enumerated()), id: \.offset) {
+                                Text($0.element).font(.caption.monospaced())
+                            }
+                            Button("Partager le journal") {
+                                model.share = SharePayload(items: [link.log.joined(separator: "\n")])
+                            }
+                        }
+                    }
                 }
             }
-            .navigationTitle("Lunettes")
+            .navigationTitle("Mains libres")
         }
     }
 }
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var store: VoiceNodStore
     @State private var picking = false
     @State private var message = ""
+    @State private var showLegal = false
 
     var body: some View {
         NavigationStack {
@@ -173,11 +184,12 @@ struct SettingsView: View {
                     Toggle("Choisir la destination à la voix", isOn: $model.settings.voiceRouting)
                     TextField("Numéro WhatsApp / SMS (ex. 33612345678)", text: $model.settings.phone).keyboardType(.phonePad)
                 } header: { Text("Envoi") } footer: {
-                    Text("Commencez par « rappel », « obsidian », « WhatsApp », « SMS » ou « par mail ». Exemple : « rappel appeler Paul demain à 10 h ».")
+                    Text("FR : commencez par « rappel », « obsidian », « WhatsApp », « SMS » ou « par mail ». EN : start with “remind me”, “obsidian”, “email”, or “text”.")
                 }
+
                 Section {
                     Picker("Langue", selection: $model.settings.locale) {
-                        Text("Français").tag("fr-FR"); Text("Anglais").tag("en-US"); Text("Espagnol").tag("es-ES")
+                        Text("Français").tag("fr-FR"); Text("English").tag("en-US"); Text("Español").tag("es-ES")
                     }
                     Toggle("Arrêt automatique après un silence", isOn: $model.settings.stopOnSilence)
                     if model.settings.stopOnSilence {
@@ -187,14 +199,83 @@ struct SettingsView: View {
                 } header: { Text("Dictée") }
 
                 Section {
-                    Toggle("Tap sur les lunettes (SDK Meta)", isOn: $model.settings.touchpad)
-                    Toggle("Tap Bluetooth de secours", isOn: $model.settings.bluetoothTap)
-                    Toggle("Fonctionner écran verrouillé", isOn: $model.settings.lockedScreen)
-                } header: { Text("Mains libres") } footer: {
-                    Text("Le tap de secours met votre musique en pause. « Écran verrouillé » garde le micro ouvert en permanence (point orange, plus de batterie) : rien n'est transcrit hors dictée. Il remplace alors le tap de secours.")
+                    if store.isPro {
+                        Label("VoiceNod Pro actif — merci pour votre soutien !", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.tint)
+                    } else {
+                        Button {
+                            Task { await store.purchase(id: VoiceNodStore.lifetimeID) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("VoiceNod Pro — À vie").font(.headline)
+                                    Text("Achat unique, sans abonnement").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(store.product(for: VoiceNodStore.lifetimeID)?.displayPrice ?? "4,99 €")
+                                    .font(.headline).foregroundStyle(.tint)
+                            }
+                        }
+                        .disabled(store.busy)
+
+                        Button {
+                            Task { await store.purchase(id: VoiceNodStore.monthlyID) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("VoiceNod Pro — Mensuel").font(.headline)
+                                    Text("Abonnement mensuel résiliable à tout moment").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text((store.product(for: VoiceNodStore.monthlyID)?.displayPrice ?? "2,99 €") + "/mois")
+                                    .font(.headline).foregroundStyle(.tint)
+                            }
+                        }
+                        .disabled(store.busy)
+                    }
+
+                    Button {
+                        Task { await store.restore() }
+                    } label: {
+                        Label("Restaurer les achats", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(store.busy)
+
+                    if store.busy {
+                        HStack {
+                            ProgressView()
+                            Text("Connexion à l'App Store…").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let statusMessage = store.statusMessage {
+                        Text(statusMessage).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("VoiceNod Pro")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Le paiement est débité de votre compte Apple lors de la confirmation. L'abonnement mensuel se renouvelle automatiquement sauf résiliation au moins 24 h avant la fin de la période en cours dans les réglages de votre compte App Store.")
+                        Button("Politique de confidentialité et conditions d'utilisation") {
+                            showLegal = true
+                        }
+                        .font(.footnote)
+                    }
+                }
+
+                Section("Confidentialité et mentions légales") {
+                    Button {
+                        showLegal = true
+                    } label: {
+                        Label("Politique de confidentialité et conditions", systemImage: "hand.raised.fill")
+                    }
+                    LabeledContent("Version", value: "1.1.0")
                 }
             }
             .navigationTitle("Réglages")
+            .sheet(isPresented: $showLegal) {
+                VoiceNodLegalSheet()
+            }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 do {
                     let url = try result.get()
@@ -205,6 +286,54 @@ struct SettingsView: View {
                     let isVault = FileManager.default.fileExists(atPath: url.appendingPathComponent(".obsidian").path)
                     message = isVault ? "Coffre reconnu." : "Dossier enregistré, mais sans réglages Obsidian : vérifiez que c'est bien la racine du coffre."
                 } catch { message = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct VoiceNodLegalSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Politique de confidentialité / Privacy Policy")
+                        .font(.title2.bold())
+
+                    Text("VoiceNod ne collecte, ne vend et ne transmet aucune donnée personnelle à des serveurs tiers. Aucun SDK d'analyse ni aucun traceur publicitaire n'est intégré.")
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("• Micro & Reconnaissance vocale : utilisés uniquement pendant la dictée active, avec reconnaissance sur l'appareil (on-device) privilégiée par iOS.")
+                        Text("• Mouvement (CoreMotion) : la vitesse de rotation de vos écouteurs compatibles est analysée en mémoire en temps réel uniquement pour détecter un hochement de tête ; aucune donnée de mouvement n'est enregistrée ni envoyée.")
+                        Text("• Rappels & Fichiers Obsidian : accessibles uniquement sur votre action explicite pour enregistrer vos notes.")
+                        Text("• No data collection (EN): VoiceNod collects zero personal data, runs speech recognition on-device whenever supported by iOS, and processes headphone motion strictly locally in RAM.")
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                    Divider()
+
+                    Text("Conditions d'utilisation / Terms of Use")
+                        .font(.title2.bold())
+
+                    Text("VoiceNod est régi par le contrat de licence d'utilisateur final standard d'Apple (Standard EULA). VoiceNod Pro propose un achat unique à vie (com.jetuil.voicenod.pro.lifetime) ainsi qu'un abonnement mensuel à renouvellement automatique (com.jetuil.voicenod.pro.monthly), facturé via votre compte Apple et résiliable à tout moment au moins 24 heures avant la fin de la période en cours dans les réglages de votre compte Apple.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Text("Contact : support@jetuil.app")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 6)
+                }
+                .padding(20)
+            }
+            .navigationTitle("Confidentialité & Conditions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fermer") { dismiss() }
+                }
             }
         }
     }

@@ -77,6 +77,14 @@ final class RouterTests: XCTestCase {
         check("Rappeler Paul", nil, "Rappeler Paul")
         check("Rappel", nil, "Rappel")
         check("Une idée d'application", nil, "Une idée d'application")
+
+        // English voice routing
+        check("Remind me to call Alex", .reminder, "Call Alex")
+        check("Reminder buy coffee", .reminder, "Buy coffee")
+        check("Obsidian architecture notes", .obsidian, "Architecture notes")
+        check("Email project update", .mail, "Project update")
+        check("Text Sarah I am on my way", .sms, "Sarah I am on my way")
+        check("Texting is fast", nil, "Texting is fast")
     }
     func testMoment() {
         let d = Date(timeIntervalSince1970: 1_798_156_800)   // 25/12/2026 00:00 UTC
@@ -119,64 +127,30 @@ final class VaultTests: XCTestCase {
     func testRender() { XCTAssertEqual(ObsidianVault.render("- [ ]", text: "pain", date: .now), "- [ ] pain") }
 }
 
-/// La vraie page échecs, dans un vrai WKWebView : page, WebAssembly et pont vocal.
-@MainActor
-final class ChessWebTests: XCTestCase {
-    func testStockfishAnswersAMove() async throws {
-        let web = AppModel.shared.chess.webView
-        try await wait("page") { try await web.evaluateJavaScript("document.querySelectorAll('#playBoard .sq').length") as? Int == 64 }
-        _ = try await web.evaluateJavaScript("document.getElementById('typedMove').value = 'e4'; document.getElementById('typedBtn').click(); null")
-        try await wait("réponse de Stockfish") {
-            try await web.evaluateJavaScript("document.querySelectorAll('#playMoves .mv').length") as? Int == 2
-        }
-        let media = try await web.evaluateJavaScript("'mediaSession' in navigator") as? Bool
-        XCTAssertEqual(media, false)
-    }
-
-    func testPositionAnalysis() async throws {
-        let web = AppModel.shared.chess.webView
-        try await wait("page") { try await web.evaluateJavaScript("document.querySelectorAll('#posBoard .sq').length") as? Int == 64 }
-        _ = try await web.evaluateJavaScript("""
-        document.getElementById('posFen').value = '6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1';
-        document.getElementById('posLoad').click(); document.getElementById('posGo').click(); null
-        """)
-        try await wait("mat en un") {
-            (try await web.evaluateJavaScript("document.getElementById('posResult').textContent") as? String)?.contains("Ra8#") == true
-        }
-    }
-
-    private func wait(_ what: String, _ ok: () async throws -> Bool) async throws {
-        for _ in 0..<120 {
-            if (try? await ok()) == true { return }
-            try await Task.sleep(for: .milliseconds(500))
-        }
-        XCTFail("Délai dépassé : \(what)")
-    }
-}
-
 /// Photographie chaque onglet ; la CI publie les images pour relecture.
 @MainActor
 final class ScreenshotTests: XCTestCase {
     func testScreens() async throws {
         let dir = URL(fileURLWithPath: "/tmp/voicenod")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tabs: [(AppModel.Tab, String)] = [(.dictate, "1-dicter"), (.notes, "2-notes"), (.chess, "3-echecs"), (.glasses, "4-lunettes"), (.settings, "5-reglages")]
+        let tabs: [(AppModel.Tab, String)] = [
+            (.dictate, "1-dicter"),
+            (.notes, "2-notes"),
+            (.sensors, "3-mains-libres"),
+            (.settings, "4-reglages"),
+        ]
         for (tab, name) in tabs {
             AppModel.shared.tab = tab
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(1))
             let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
             let png = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             try png.write(to: dir.appendingPathComponent(name + ".png"))
-            if tab == .chess {   // le contenu web est dessiné par un autre processus
-                let web = try await AppModel.shared.chess.webView.takeSnapshot(configuration: nil)
-                try web.pngData()?.write(to: dir.appendingPathComponent(name + "-web.png"))
-            }
         }
         let link = AppModel.shared.link
-        XCTAssertTrue(link.configured, "Le SDK Meta n'a pas démarré : \(link.log)")
-        try Data(("association : \(link.registration)\n" + link.log.joined(separator: "\n")).utf8)
+        XCTAssertTrue(link.configured, "Le lien CoreMotion n'a pas démarré : \(link.log)")
+        try Data(("accessoire : \(link.device)\n" + link.log.joined(separator: "\n")).utf8)
             .write(to: dir.appendingPathComponent("journal.txt"))
     }
 }
